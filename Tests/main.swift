@@ -23,7 +23,10 @@ check("Preview opened to picker", Array(repeating: .previewPicker, count: 6))
 check("picker canceled", [.previewPicker, .empty, .empty, .empty], quitsAt: [3])
 check("new picker during delay", [.occupied, .empty, .previewPicker, .previewPicker, .previewPicker])
 check("rapid reopen then close", [.occupied, .empty, .occupied, .empty, .empty, .empty], quitsAt: [5])
-check("AX failure during delay", [.occupied, .empty, nil, .empty, .empty, .empty])
+check("AX failure during delay", [.occupied, .empty, nil, .empty, .empty, .empty], quitsAt: [5])
+check("AX timeout exactly as PDF closes", [.occupied, nil, .empty, .empty, .empty], quitsAt: [4])
+check("AX timeout before any window", [nil, .empty, .empty, .empty])
+check("reopen during AX timeout", [.occupied, .empty, nil, .occupied, .occupied, .occupied])
 check("new PDF during picker delay", [.occupied, .previewPicker, .occupied, .occupied, .occupied])
 
 let exception = "/Applications/Bitwarden.app"

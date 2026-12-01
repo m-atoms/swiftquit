@@ -13,16 +13,12 @@ jobs:
         run: |
           swiftc 'Swift Quit/SwiftQuit.swift' Tests/main.swift -o "$RUNNER_TEMP/window-tests"
           "$RUNNER_TEMP/window-tests"
-      - name: Exercise real Preview when the runner provides Accessibility
+      - name: Exercise real Preview on a trusted macOS desktop
         run: |
           swiftc -D WINDOW_DIAGNOSTICS 'Swift Quit/SwiftQuit.swift' Tests/Preview/main.swift -o "$RUNNER_TEMP/preview-test"
-          result=0
-          "$RUNNER_TEMP/preview-test" || result=$?
-          if [ "$result" = 77 ]; then
-            echo "::warning::Live Preview test skipped. Runner lacks Accessibility."
-          else
-            exit "$result"
-          fi
+          for trial in 1 2 3; do
+            "$RUNNER_TEMP/preview-test"
+          done
       - name: Build release and verify signature
         run: |
           xcodebuild -project 'Swift Quit.xcodeproj' -scheme 'Swift Quit' -configuration Release -derivedDataPath "$RUNNER_TEMP/build" -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build

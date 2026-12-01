@@ -201,17 +201,21 @@ enum WindowSnapshot { case occupied, previewPicker, empty }
 struct WindowHistory {
     private var previous: WindowSnapshot?
     private var since: TimeInterval?
+    private var restartDelay = false
 
     mutating func observe(_ current: WindowSnapshot?, now: TimeInterval, delay: TimeInterval) -> Bool {
         guard let current else {
-            previous = nil
+            restartDelay = restartDelay || since != nil
             since = nil
             return false
         }
-        defer { previous = current }
+        defer {
+            previous = current
+            restartDelay = false
+        }
         if current == .occupied || (current == .previewPicker && previous == .empty) {
             since = nil
-        } else if previous == .occupied || (previous == .previewPicker && current == .empty) {
+        } else if restartDelay || previous == .occupied || (previous == .previewPicker && current == .empty) {
             since = now
         }
         guard let since, now - since >= delay else { return false }
