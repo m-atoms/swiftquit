@@ -24,6 +24,13 @@ jobs:
           xcodebuild -project 'Swift Quit.xcodeproj' -scheme 'Swift Quit' -configuration Release -derivedDataPath "$RUNNER_TEMP/build" -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
           app="$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app"
           codesign --verify --deep --strict "$app"
+          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
+          python3 - "$RUNNER_TEMP/entitlements.plist" <<'PYTHON'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as stream:
+              entitlements = plistlib.load(stream)
+          assert not any(entitlements.values()), entitlements
+          PYTHON
           ditto -c -k --sequesterRsrc --keepParent "$app" SwiftQuit.zip
       - name: Verify the packaged app against real Preview
         run: |
