@@ -127,12 +127,18 @@ class SwiftQuit {
                     session = Session(app: app)
                 }
                 let windows = snapshot(for: app)
+                #if WINDOW_DIAGNOSTICS
+                NSLog("monitor pid=%d snapshot=%@", pid, String(describing: windows))
+                #endif
                 let shouldQuit = session.history.observe(windows, now: ProcessInfo.processInfo.systemUptime,
                                                          delay: max(1, delay))
                 sessions[pid] = session
                 if shouldQuit, !app.isTerminated, let path = app.bundleURL?.path,
                    shouldCloseApplication(applicationPath: path) {
-                    _ = app.terminate()
+                    let requested = app.terminate()
+                    #if WINDOW_DIAGNOSTICS
+                    NSLog("normal quit request accepted=%d", requested)
+                    #endif
                 }
             }
         }

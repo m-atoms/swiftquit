@@ -1,0 +1,17 @@
+# Swift Quit fork security review
+
+Scope covers the app's Swift sources, entitlements, Xcode build phases, workflow, pinned LaunchAtLogin dependency, and the login helper packaging. The reviewed implementation starts at commit cdb520a. This was a source and build review. It included no independent binary reproducibility comparison or runtime network capture.
+
+| Finding | Evidence and disposition |
+|---|---|
+| Broad Accessibility permission | The monitor reads the AX window list of eligible regular apps and, for Preview alone, the AX window identifier. Exclusions are applied before querying AX. The monitor does not request document URLs, titles, keystrokes, clipboard contents, screenshots, or file contents. The separate Preview test reads the test document URL to identify its own window. |
+| Unintended quits | A failed AX window-list read cancels the pending quit. Positive observations arm the monitor. A newly observed document cancels the countdown. The monitor requests normal termination, checks exclusions again, and has no force-quit path. An app reporting an incomplete AX window list can still be misclassified. A window opened and closed entirely between polls can go undetected. |
+| Application privileges | The main app runs outside the App Sandbox and requests Apple Events automation. Accessibility grants broad UI access. The selected-file entitlement is also present. The app uses AppKit to request termination and contains no explicit AppleScript or arbitrary command execution. Inherited entitlements were retained for compatibility. |
+| Network and storage | No network client, analytics, updater, remote configuration, shell execution, or document-content logging was found in the app's Swift sources. Preferences record selected application paths and settings. Observed window state lives in process memory. No claim is made about all OS framework traffic. |
+| Login and build dependency | The fork pins LaunchAtLogin at e8171b3e38a2816f579f58f3dac1522aa39efe41. Both bundled helper ZIPs matched the SHA-256 values in its build script. Published helper source launches its containing app at login and exits. The helper ships precompiled. Hash verification detects drift, and does not independently establish correspondence with source. An OSV commit query returned no listed advisories at review time. |
+| Helper signing | An actual release build succeeded with a broken nested helper signature. The fork supplies the correct ad hoc identity and verifies the helper inside the build phase. CI also verifies the full app with deep, strict signature verification. |
+| Distribution | CI actions are pinned by commit, checkout credentials are not persisted, and the workflow requests read-only repository permissions. Builds are ad hoc signed. Publishing a Developer ID signed and notarized binary requires a separate signing and distribution process. |
+
+## Tests
+
+The workflow builds the production window monitor into both test executables. Policy tests exercise Preview picker transitions, ordinary last-window closure, a changed window during the delay, AX failure and include/exclude preferences. The live test requires a disposable macOS desktop with Accessibility permission and Preview initially closed. It opens a generated PDF in Preview, minimizes and restores it, clicks the PDF's red close button, and waits for the process to exit. A missing permission produces an explicit skip.

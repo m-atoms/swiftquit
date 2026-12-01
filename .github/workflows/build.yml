@@ -15,7 +15,7 @@ jobs:
           "$RUNNER_TEMP/window-tests"
       - name: Exercise real Preview when the runner provides Accessibility
         run: |
-          swiftc 'Swift Quit/SwiftQuit.swift' Tests/Preview/main.swift -o "$RUNNER_TEMP/preview-test"
+          swiftc -D WINDOW_DIAGNOSTICS 'Swift Quit/SwiftQuit.swift' Tests/Preview/main.swift -o "$RUNNER_TEMP/preview-test"
           result=0
           "$RUNNER_TEMP/preview-test" || result=$?
           if [ "$result" = 77 ]; then

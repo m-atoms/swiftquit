@@ -56,5 +56,14 @@ precondition(AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFStr
 let button = attribute(window, kAXCloseButtonAttribute)!
 precondition(CFGetTypeID(button) == AXUIElementGetTypeID())
 precondition(AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success)
-precondition(wait(12) { preview() == nil }, "Preview stayed running after the red close button")
+if !wait(12, until: { preview() == nil }), let app = preview() {
+    let element = AXUIElementCreateApplication(app.processIdentifier)
+    let windows = attribute(element, kAXWindowsAttribute) as? [AXUIElement]
+    NSLog("Remaining AX windows: %@", String(describing: windows?.map { window in
+        [kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute, kAXTitleAttribute].map { key in
+            String(describing: attribute(window, key))
+        }
+    }))
+    fatalError("Preview stayed running after the red close button")
+}
 print("PASS: Preview survived minimize and quit after closing the last test PDF")

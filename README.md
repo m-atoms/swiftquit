@@ -1,27 +1,9 @@
-# Swift Quit
-Swift Quit enables automatic quitting of macOS apps when closing their windows (clicking the red x). It can be configured to quit when the last window of any app closed, or restricted to a specific list of apps. Additionally, you can exclude apps you dont want to quit automatically.
+# Swift Quit for macOS
 
-# Use At Your Own Risk
-Some users have reported issues with unwanted closing of windows or other problems so use at your own risk.
+This fork of [Swift Quit](https://github.com/onebadidea/swiftquit) requests a normal quit when an app closes its last window. It incorporates the [macOS 26 polling fix](https://github.com/onebadidea/swiftquit/pull/60) and adds handling for Preview's Open dialog.
 
-# Website
-https://swiftquit.com
+Opening Preview directly leaves its file picker available. After a document closes, a remaining picker can count as the last document closing. A new document observed during the delay cancels the quit. Minimized documents count as open. Choose **All Apps Except The Following** and add any app you want to keep running.
 
-# Download
-https://swiftquit.com/downloads/Swift%20Quit.zip
+Open the Xcode project and build the **Swift Quit** scheme, or get the zipped app from a successful [build](https://github.com/m-atoms/swiftquit/actions/workflows/build.yml). The Homebrew cask installs the upstream version. This fork's CI build is ad hoc signed and requires its own Accessibility authorization. Run one version at a time.
 
-# Installation Instructions
-https://www.youtube.com/watch?v=WwWF-yekX-U
-
-1. Install via Homebrew "brew install --cask swift-quit"
-2. Or download from https://swiftquit.com, unzip, and move app to applications folder.
-------------
-3. Open finder to applications folder and ctrl+click swift quit.app then select open (You may need to do this twice)
-5. When prompted click open system preferences
-6. Unlock system preferences by clicking the lock icon
-7. Drag Swift Quit.app into the accessibility list and enable it
-8. Double click Swift Quit.app
-9. Optionally enable start automatically in settings
-
-# Upgrading To A New Version
-In order to upgrade to a new version you must first remove the old version from Sytem Preferences => Security & Privacy => Accessibility.  Then you can drag the new version in and enable it.
+See the [security review and test scope](SECURITY-REVIEW.md) before granting access.
