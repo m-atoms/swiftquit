@@ -400,8 +400,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sindresorhus/LaunchAtLogin";
 			requirement = {
-				branch = main;
-				kind = branch;
+				revision = e8171b3e38a2816f579f58f3dac1522aa39efe41;
+				kind = revision;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

@@ -1,0 +1,25 @@
+name: Build and test
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exercise window lifetime and exclusion policy
+        run: |
+          swiftc 'Swift Quit/SwiftQuit.swift' Tests/main.swift -o "$RUNNER_TEMP/window-tests"
+          "$RUNNER_TEMP/window-tests"
+      - name: Build release and verify signature
+        run: |
+          xcodebuild -project 'Swift Quit.xcodeproj' -scheme 'Swift Quit' -configuration Release -derivedDataPath "$RUNNER_TEMP/build" -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+          app="$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" SwiftQuit.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SwiftQuit-macOS
+          path: SwiftQuit.zip

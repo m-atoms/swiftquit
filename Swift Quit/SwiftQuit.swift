@@ -16,9 +16,13 @@ class SwiftQuit {
         qos: .utility
     )
     private static var windowPollingTimer: DispatchSourceTimer?
-    private static var knownWindowCounts: [pid_t: Int] = [:]
-    private static var scheduledTerminationProcessIdentifiers = Set<pid_t>()
-    
+    private static var sessions: [pid_t: Session] = [:]
+
+    private struct Session {
+        let app: NSRunningApplication
+        var history = WindowHistory()
+    }
+
     /*
      Settings
      */
@@ -106,121 +110,51 @@ class SwiftQuit {
 
     private class func inspectRunningApplications() {
         autoreleasepool {
-            let applications = NSWorkspace.shared.runningApplications.filter {
-                shouldMonitor(application: $0)
+            let delay = TimeInterval(getSettings()["closeDelay"] ?? "") ?? 2
+            let applications = NSWorkspace.shared.runningApplications.filter { app in
+                guard let path = app.bundleURL?.path else { return false }
+                return app.activationPolicy == .regular && app.isFinishedLaunching
+                    && !app.isTerminated && app.processIdentifier != getpid()
+                    && !excludedSystemApplications.contains(path)
+                    && shouldCloseApplication(applicationPath: path)
             }
-            let runningProcessIdentifiers = Set(
-                applications.map(\.processIdentifier)
-            )
-
-            for application in applications {
-                guard let currentWindowCount = accessibleWindowCount(
-                    for: application
-                ) else {
-                    continue
+            let active = Set(applications.map(\.processIdentifier))
+            sessions = sessions.filter { active.contains($0.key) }
+            for app in applications {
+                let pid = app.processIdentifier
+                var session = sessions[pid] ?? Session(app: app)
+                if !session.app.isEqual(app) {
+                    session = Session(app: app)
                 }
-
-                let processIdentifier = application.processIdentifier
-                let previousWindowCount = knownWindowCounts.updateValue(
-                    currentWindowCount,
-                    forKey: processIdentifier
-                )
-
-                if previousWindowCount ?? 0 > 0 && currentWindowCount == 0 {
-                    scheduleTermination(for: application)
+                let windows = snapshot(for: app)
+                let shouldQuit = session.history.observe(windows, now: ProcessInfo.processInfo.systemUptime,
+                                                         delay: max(1, delay))
+                sessions[pid] = session
+                if shouldQuit, !app.isTerminated, let path = app.bundleURL?.path,
+                   shouldCloseApplication(applicationPath: path) {
+                    _ = app.terminate()
                 }
             }
-
-            knownWindowCounts = knownWindowCounts.filter {
-                runningProcessIdentifiers.contains($0.key)
-            }
-            scheduledTerminationProcessIdentifiers.formIntersection(
-                runningProcessIdentifiers
-            )
         }
     }
 
-    private class func shouldMonitor(
-        application: NSRunningApplication
-    ) -> Bool {
-        guard let applicationPath = application.bundleURL?.path else {
-            return false
+    private class func snapshot(for app: NSRunningApplication) -> WindowSnapshot? {
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return nil }
+        guard !windows.isEmpty else { return .empty }
+        guard app.bundleIdentifier == "com.apple.Preview" else { return .occupied }
+
+        // A localized window title cannot distinguish the Open panel from a PDF.
+        // A failed/unrecognized identifier counts as an occupied window.
+        for window in windows {
+            var identifier: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXIdentifierAttribute as CFString, &identifier) == .success,
+                  identifier as? String == "open-panel" else { return .occupied }
         }
-
-        return application.processIdentifier
-            != ProcessInfo.processInfo.processIdentifier
-            && !application.isTerminated
-            && application.isFinishedLaunching
-            && application.activationPolicy == .regular
-            && !excludedSystemApplications.contains(applicationPath)
-    }
-
-    private class func accessibleWindowCount(
-        for application: NSRunningApplication
-    ) -> Int? {
-        let applicationElement = AXUIElementCreateApplication(
-            application.processIdentifier
-        )
-        var copiedWindowElements: CFTypeRef?
-        let copyError = AXUIElementCopyAttributeValue(
-            applicationElement,
-            kAXWindowsAttribute as CFString,
-            &copiedWindowElements
-        )
-
-        guard copyError == .success else {
-            return nil
-        }
-
-        return (copiedWindowElements as? [AXUIElement] ?? []).count
-    }
-
-    private class func scheduleTermination(
-        for application: NSRunningApplication
-    ) {
-        let processIdentifier = application.processIdentifier
-        guard !scheduledTerminationProcessIdentifiers.contains(
-            processIdentifier
-        ) else {
-            return
-        }
-
-        scheduledTerminationProcessIdentifiers.insert(processIdentifier)
-        let expectedBundleIdentifier = application.bundleIdentifier
-        let expectedBundleURL = application.bundleURL
-        let currentSettings = getSettings()
-        let closeDelay = Int(currentSettings["closeDelay"] ?? "2") ?? 2
-
-        windowMonitoringQueue.asyncAfter(
-            deadline: .now() + .seconds(closeDelay)
-        ) {
-            scheduledTerminationProcessIdentifiers.remove(processIdentifier)
-
-            guard let runningApplication = NSRunningApplication(
-                processIdentifier: processIdentifier
-            ),
-            shouldMonitor(application: runningApplication),
-            runningApplication.bundleIdentifier == expectedBundleIdentifier,
-            runningApplication.bundleURL == expectedBundleURL,
-            let currentWindowCount = accessibleWindowCount(
-                for: runningApplication
-            ) else {
-                return
-            }
-
-            knownWindowCounts[processIdentifier] = currentWindowCount
-
-            guard currentWindowCount == 0,
-                  let applicationPath = runningApplication.bundleURL?.path,
-                  shouldCloseApplication(applicationPath: applicationPath)
-            else {
-                return
-            }
-
-            DispatchQueue.main.async {
-                terminateApplication(application: runningApplication)
-            }
-        }
+        return .previewPicker
     }
 
     private static let excludedSystemApplications: Set<String> = [
@@ -242,11 +176,6 @@ class SwiftQuit {
         )
     }
     
-    class func terminateApplication(application: NSRunningApplication) {
-        print("Terminated " + (application.localizedName ?? "<no_name>"))
-        application.terminate()
-    }
-    
     class func hideMenu(){
         statusItem.isVisible = false
     }
@@ -256,4 +185,31 @@ class SwiftQuit {
     }
     
     
+}
+
+// Count minimized and hidden document windows as occupied. A picker by itself
+// arms ordinary last-window handling, but opening Preview to choose a file
+// never starts a countdown. Only a prior occupied window can do that.
+enum WindowSnapshot { case occupied, previewPicker, empty }
+
+struct WindowHistory {
+    private var previous: WindowSnapshot?
+    private var since: TimeInterval?
+
+    mutating func observe(_ current: WindowSnapshot?, now: TimeInterval, delay: TimeInterval) -> Bool {
+        guard let current else {
+            previous = nil
+            since = nil
+            return false
+        }
+        defer { previous = current }
+        if current == .occupied || (current == .previewPicker && previous == .empty) {
+            since = nil
+        } else if previous == .occupied || (previous == .previewPicker && current == .empty) {
+            since = now
+        }
+        guard let since, now - since >= delay else { return false }
+        self.since = nil
+        return true
+    }
 }

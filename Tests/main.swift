@@ -1,0 +1,38 @@
+import AppKit
+
+// UI globals supplied by AppDelegate in the application target.
+let userDefaults = UserDefaults(suiteName: "SwiftQuitTests-" + UUID().uuidString)!
+var swiftQuitSettings = SwiftQuit.getSettings()
+var swiftQuitExcludedApps: [String] = []
+var statusItem: NSStatusItem!
+
+func check(_ label: String, _ samples: [WindowSnapshot?], quitsAt: [Int] = []) {
+    var history = WindowHistory()
+    let actual = samples.indices.filter {
+        history.observe(samples[$0], now: Double($0), delay: 2)
+    }
+    precondition(actual == quitsAt, "\(label): \(actual)")
+    print("PASS", label)
+}
+
+check("idle process", [.empty, .empty, .empty, .empty])
+check("last document", [.occupied, .empty, .empty, .empty, .empty], quitsAt: [3])
+check("remaining, minimized or hidden window", Array(repeating: .occupied, count: 6))
+check("Preview document to picker", [.occupied, .previewPicker, .previewPicker, .previewPicker], quitsAt: [3])
+check("Preview opened to picker", Array(repeating: .previewPicker, count: 6))
+check("picker canceled", [.previewPicker, .empty, .empty, .empty], quitsAt: [3])
+check("new picker during delay", [.occupied, .empty, .previewPicker, .previewPicker, .previewPicker])
+check("rapid reopen then close", [.occupied, .empty, .occupied, .empty, .empty, .empty], quitsAt: [5])
+check("AX failure during delay", [.occupied, .empty, nil, .empty, .empty, .empty])
+check("new PDF during picker delay", [.occupied, .previewPicker, .occupied, .occupied, .occupied])
+
+let exception = "/Applications/Bitwarden.app"
+let included = "/Applications/Tést App.app"
+userDefaults.set([exception], forKey: "SwiftQuitExcludedApps")
+userDefaults.set(["excludeBehaviour": "excludeApps"], forKey: "SwiftQuitSettings")
+precondition(!SwiftQuit.shouldCloseApplication(applicationPath: exception))
+precondition(SwiftQuit.shouldCloseApplication(applicationPath: included))
+userDefaults.set(["excludeBehaviour": "includeApps"], forKey: "SwiftQuitSettings")
+precondition(SwiftQuit.shouldCloseApplication(applicationPath: exception))
+precondition(!SwiftQuit.shouldCloseApplication(applicationPath: included))
+print("PASS include and exclude settings")
