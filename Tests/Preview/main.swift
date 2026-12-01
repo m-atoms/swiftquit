@@ -82,3 +82,22 @@ if !wait(12, until: { preview() == nil }), let app = preview() {
     fatalError("Preview stayed running after the red close button")
 }
 print("PASS: Preview survived minimize and closing one of two PDFs, then quit after closing the last test PDF")
+
+// Opening Preview directly is also a normal way to start choosing a PDF.
+// Leave the picker idle longer than the quit delay before opening a document.
+if packaged {
+    NSWorkspace.shared.openApplication(at: previewURL, configuration: NSWorkspace.OpenConfiguration())
+    precondition(wait(12) {
+        guard let app = preview(),
+              let windows = attribute(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] else { return false }
+        return windows.contains { (attribute($0, kAXIdentifierAttribute) as? String) == "open-panel" }
+    }, "Preview did not present its Open panel")
+    _ = wait(4) { false }
+    precondition(preview() != nil, "A picker opened directly was terminated")
+    NSWorkspace.shared.open([url], withApplicationAt: previewURL, configuration: NSWorkspace.OpenConfiguration())
+    let pickedWindow = testWindow(url)
+    _ = wait(2) { false }
+    close(pickedWindow)
+    precondition(wait(12) { preview() == nil }, "Opening Preview to its picker prevented automatic quit after the PDF closed")
+    print("PASS: opening to the picker, opening a PDF, and closing the document")
+}
