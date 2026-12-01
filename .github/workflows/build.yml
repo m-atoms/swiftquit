@@ -25,6 +25,16 @@ jobs:
           app="$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app"
           codesign --verify --deep --strict "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" SwiftQuit.zip
+      - name: Verify the packaged app against real Preview
+        run: |
+          defaults write onebadidea.Swift-Quit SwiftQuitSettings -dict excludeBehaviour includeApps closeDelay 2 launchHidden true
+          defaults write onebadidea.Swift-Quit SwiftQuitExcludedApps -array /System/Applications/Preview.app
+          app="$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app"
+          "$app/Contents/MacOS/Swift Quit" &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          "$RUNNER_TEMP/preview-test" --packaged
+          kill -0 "$monitor"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: SwiftQuit-macOS

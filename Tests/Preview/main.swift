@@ -34,36 +34,51 @@ precondition(pdf.write(to: url))
 let previewURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview")!
 userDefaults.set(["excludeBehaviour": "includeApps", "closeDelay": "2"], forKey: "SwiftQuitSettings")
 userDefaults.set([previewURL.path], forKey: "SwiftQuitExcludedApps")
-SwiftQuit.activateAutomaticAppClosing()
+let packaged = CommandLine.arguments.contains("--packaged")
+if !packaged { SwiftQuit.activateAutomaticAppClosing() }
 NSWorkspace.shared.open([url], withApplicationAt: previewURL, configuration: NSWorkspace.OpenConfiguration())
 func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
     return value
 }
-var document: AXUIElement?
-precondition(wait(15) {
-    guard let app = preview(),
-          let windows = attribute(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] else { return false }
-    document = windows.first { (attribute($0, kAXDocumentAttribute) as? String)?.hasSuffix("/Window-test.pdf") == true }
-    return document != nil
-}, "Test PDF did not open")
-let window = document!
+func testWindow(_ file: URL) -> AXUIElement {
+    var document: AXUIElement?
+    precondition(wait(15) {
+        guard let app = preview(),
+              let windows = attribute(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] else { return false }
+        document = windows.first { (attribute($0, kAXDocumentAttribute) as? String)?.hasSuffix("/" + file.lastPathComponent) == true }
+        return document != nil
+    }, "Test PDF did not open")
+    return document!
+}
+func close(_ window: AXUIElement) {
+    let button = attribute(window, kAXCloseButtonAttribute)!
+    precondition(CFGetTypeID(button) == AXUIElementGetTypeID())
+    precondition(AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success)
+}
+let window = testWindow(url)
 precondition(AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success)
 _ = wait(4) { false }
 precondition(preview() != nil, "Minimized Preview quit")
 precondition(AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success)
-let button = attribute(window, kAXCloseButtonAttribute)!
-precondition(CFGetTypeID(button) == AXUIElementGetTypeID())
-precondition(AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success)
+let secondURL = dir.appendingPathComponent("Second.pdf")
+precondition(pdf.write(to: secondURL))
+NSWorkspace.shared.open([secondURL], withApplicationAt: previewURL, configuration: NSWorkspace.OpenConfiguration())
+let secondWindow = testWindow(secondURL)
+precondition(!CFEqual(window, secondWindow), "Test requires two separate windows")
+close(secondWindow)
+_ = wait(4) { false }
+precondition(preview() != nil, "Closing one of two PDFs quit Preview")
+close(testWindow(url))
 if !wait(12, until: { preview() == nil }), let app = preview() {
     let element = AXUIElementCreateApplication(app.processIdentifier)
     let windows = attribute(element, kAXWindowsAttribute) as? [AXUIElement]
     NSLog("Remaining AX windows: %@", String(describing: windows?.map { window in
-        [kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute, kAXTitleAttribute].map { key in
+        [kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute].map { key in
             String(describing: attribute(window, key))
         }
     }))
     fatalError("Preview stayed running after the red close button")
 }
-print("PASS: Preview survived minimize and quit after closing the last test PDF")
+print("PASS: Preview survived minimize and closing one of two PDFs, then quit after closing the last test PDF")
