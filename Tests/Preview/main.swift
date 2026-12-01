@@ -87,11 +87,25 @@ print("PASS: Preview survived minimize and closing one of two PDFs, then quit af
 // Leave the picker idle longer than the quit delay before opening a document.
 if packaged {
     NSWorkspace.shared.openApplication(at: previewURL, configuration: NSWorkspace.OpenConfiguration())
-    precondition(wait(12) {
+    func hasPicker() -> Bool {
         guard let app = preview(),
               let windows = attribute(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] else { return false }
         return windows.contains { (attribute($0, kAXIdentifierAttribute) as? String) == "open-panel" }
-    }, "Preview did not present its Open panel")
+    }
+    if !wait(3, until: hasPicker) {
+        // Some desktops launch Preview without bringing up the chooser.
+        // Exercise File > Open explicitly in that case.
+        let app = preview()!
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        let bar = attribute(root, kAXMenuBarAttribute)! as! AXUIElement
+        let menus = attribute(bar, kAXChildrenAttribute) as! [AXUIElement]
+        let file = menus.first { attribute($0, kAXTitleAttribute) as? String == "File" }!
+        let submenu = (attribute(file, kAXChildrenAttribute) as! [AXUIElement])[0]
+        let items = attribute(submenu, kAXChildrenAttribute) as! [AXUIElement]
+        let open = items.first { (attribute($0, kAXMenuItemCmdCharAttribute) as? String)?.lowercased() == "o" }!
+        precondition(AXUIElementPerformAction(open, kAXPressAction as CFString) == .success)
+        precondition(wait(8, until: hasPicker), "Preview File > Open did not display its picker")
+    }
     _ = wait(4) { false }
     precondition(preview() != nil, "A picker opened directly was terminated")
     NSWorkspace.shared.open([url], withApplicationAt: previewURL, configuration: NSWorkspace.OpenConfiguration())
