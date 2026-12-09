@@ -13,12 +13,6 @@ jobs:
         run: |
           swiftc 'Swift Quit/SwiftQuit.swift' Tests/main.swift -o "$RUNNER_TEMP/window-tests"
           "$RUNNER_TEMP/window-tests"
-      - name: Exercise real Preview on a trusted macOS desktop
-        run: |
-          swiftc -D WINDOW_DIAGNOSTICS 'Swift Quit/SwiftQuit.swift' Tests/Preview/main.swift -o "$RUNNER_TEMP/preview-test"
-          for trial in 1 2 3; do
-            "$RUNNER_TEMP/preview-test"
-          done
       - name: Build release and verify signature
         run: |
           xcodebuild -project 'Swift Quit.xcodeproj' -scheme 'Swift Quit' -configuration Release -derivedDataPath "$RUNNER_TEMP/build" -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO build
@@ -33,6 +27,13 @@ jobs:
           assert not any(entitlements.values()), entitlements
           PYTHON
           ditto -c -k --sequesterRsrc --keepParent "$app" SwiftQuit.zip
+      - name: Exercise real Preview on a trusted macOS desktop
+        run: |
+          swiftc -D WINDOW_DIAGNOSTICS 'Swift Quit/SwiftQuit.swift' Tests/Preview/main.swift -o "$RUNNER_TEMP/preview-test"
+          caffeinate -u -t 1
+          for trial in 1 2 3; do
+            "$RUNNER_TEMP/preview-test"
+          done
       - name: Verify the packaged app against real Preview
         run: |
           defaults write onebadidea.Swift-Quit SwiftQuitSettings -dict excludeBehaviour includeApps closeDelay 2 launchHidden true
