@@ -111,7 +111,10 @@ class SwiftQuit {
     private class func inspectRunningApplications() {
         autoreleasepool {
             let delay = TimeInterval(getSettings()["closeDelay"] ?? "") ?? 2
-            let applications = NSWorkspace.shared.runningApplications.filter { app in
+            // AppKit refreshes running application state on its main run loop.
+            // Keep the potentially blocking Accessibility calls on the polling queue.
+            let running = DispatchQueue.main.sync { NSWorkspace.shared.runningApplications }
+            let applications = running.filter { app in
                 guard let path = app.bundleURL?.path else { return false }
                 return app.activationPolicy == .regular && app.isFinishedLaunching
                     && !app.isTerminated && app.processIdentifier != getpid()
@@ -136,7 +139,7 @@ class SwiftQuit {
                                                          delay: max(1, delay))
                 sessions[pid] = session
                 if shouldQuit, !app.isTerminated, let path = app.bundleURL?.path,
-                   shouldCloseApplication(applicationPath: path), !app.isHidden,
+                   shouldCloseApplication(applicationPath: path),
                    targetReportsVisible(element) {
                     let requested = app.terminate()
                     #if WINDOW_DIAGNOSTICS
@@ -156,7 +159,6 @@ class SwiftQuit {
     }
 
     private class func snapshot(for app: NSRunningApplication, element: AXUIElement) -> WindowSnapshot? {
-        if app.isHidden { return .hidden }
         let keys = [kAXHiddenAttribute, kAXWindowsAttribute] as CFArray
         var raw: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(element, keys, [], &raw) == .success,
