@@ -17,7 +17,11 @@ func check(_ label: String, _ samples: [WindowSnapshot?], quitsAt: [Int] = []) {
 
 check("idle process", [.empty, .empty, .empty, .empty])
 check("last document", [.occupied, .empty, .empty, .empty, .empty], quitsAt: [3])
-check("remaining, minimized or hidden window", Array(repeating: .occupied, count: 6))
+check("remaining or minimized window", Array(repeating: .occupied, count: 6))
+check("hide, then unhide with no AX windows", [.occupied, .hidden, .hidden, .hidden, .empty, .empty, .empty])
+check("hide at quit deadline", [.occupied, .empty, .empty, .hidden, .empty, .empty, .empty])
+check("hide after AX failure cancels pending quit", [.occupied, .empty, nil, .hidden, .empty, .empty, .empty])
+check("real close after unhide", [.occupied, .hidden, .occupied, .empty, .empty, .empty], quitsAt: [5])
 check("Preview document to picker", [.occupied, .previewPicker, .previewPicker, .previewPicker], quitsAt: [3])
 check("Preview opened to picker", Array(repeating: .previewPicker, count: 6))
 check("picker canceled", [.previewPicker, .empty, .empty, .empty], quitsAt: [3])
