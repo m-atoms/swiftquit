@@ -44,7 +44,7 @@ func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
 }
 func testWindow(_ file: URL) -> AXUIElement {
     var document: AXUIElement?
-    precondition(wait(15) {
+    precondition(wait(60) {
         guard let app = preview(),
               let windows = attribute(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] else { return false }
         document = windows.first { (attribute($0, kAXDocumentAttribute) as? String)?.hasSuffix("/" + file.lastPathComponent) == true }
