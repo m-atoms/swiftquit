@@ -57,6 +57,11 @@ func close(_ window: AXUIElement) {
     precondition(CFGetTypeID(button) == AXUIElementGetTypeID())
     precondition(AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success)
 }
+_ = testWindow(url)
+let originalPreview = preview()!
+precondition(originalPreview.hide() && wait(5) { originalPreview.isHidden }, "Preview did not hide")
+precondition(!wait(4) { originalPreview.isTerminated || !originalPreview.isHidden }, "Hidden Preview did not survive the quit delay")
+precondition(originalPreview.unhide() && wait(5) { !originalPreview.isHidden }, "Preview did not unhide")
 let window = testWindow(url)
 precondition(AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success)
 _ = wait(4) { false }
