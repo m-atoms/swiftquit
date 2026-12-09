@@ -134,7 +134,7 @@ class SwiftQuit {
                                                          delay: max(1, delay))
                 sessions[pid] = session
                 if shouldQuit, !app.isTerminated, let path = app.bundleURL?.path,
-                   shouldCloseApplication(applicationPath: path) {
+                   shouldCloseApplication(applicationPath: path), !app.isHidden {
                     let requested = app.terminate()
                     #if WINDOW_DIAGNOSTICS
                     NSLog("normal quit request accepted=%d", requested)
@@ -145,6 +145,8 @@ class SwiftQuit {
     }
 
     private class func snapshot(for app: NSRunningApplication) -> WindowSnapshot? {
+        // A hidden application can report zero AX windows while its documents are open.
+        if app.isHidden { return .hidden }
         let element = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(element, 0.2)
         var value: CFTypeRef?
@@ -193,10 +195,11 @@ class SwiftQuit {
     
 }
 
-// Count minimized and hidden document windows as occupied. A picker by itself
+// Count minimized windows as occupied. Hiding an app clears its close history.
+// The next visible window can arm the monitor again. A picker by itself
 // arms ordinary last-window handling, but opening Preview to choose a file
 // never starts a countdown. Only a prior occupied window can do that.
-enum WindowSnapshot { case occupied, previewPicker, empty }
+enum WindowSnapshot { case occupied, previewPicker, empty, hidden }
 
 struct WindowHistory {
     private var previous: WindowSnapshot?
@@ -213,7 +216,7 @@ struct WindowHistory {
             previous = current
             restartDelay = false
         }
-        if current == .occupied || (current == .previewPicker && previous == .empty) {
+        if current == .hidden || current == .occupied || (current == .previewPicker && previous == .empty) {
             since = nil
         } else if restartDelay || previous == .occupied || (previous == .previewPicker && current == .empty) {
             since = now
