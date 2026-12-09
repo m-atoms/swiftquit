@@ -37,18 +37,23 @@ jobs:
           final class Probe: NSObject, NSApplicationDelegate {
               let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 300, height: 200), styleMask: [.titled, .closable], backing: .buffered, defer: false)
               var closedWhileVisible = false
+              let baseline = CommandLine.arguments.contains("--baseline")
+              func trace(_ name: String) { NSLog("probe %@ hidden=%d runningHidden=%d visible=%d", name, NSApp.isHidden, NSRunningApplication.current.isHidden, window.isVisible) }
               func applicationDidFinishLaunching(_ notification: Notification) {
+                  trace("launched")
                   window.isReleasedWhenClosed = false
                   window.title = "Swift Quit hide test"
                   window.makeKeyAndOrderFront(nil)
                   NSApp.activate(ignoringOtherApps: true)
-                  DispatchQueue.main.asyncAfter(deadline: .now() + 4) { NSApp.hide(nil) }
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.trace("will hide"); NSApp.hide(nil); self.trace("did hide") }
                   DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                      self.trace("before hidden close")
                       precondition(NSApp.isHidden, "Fixture failed to hide")
                       self.window.close()
                   }
                   DispatchQueue.main.asyncAfter(deadline: .now() + 11) {
                       precondition(NSApp.isHidden && !self.window.isVisible, "Fixture lost its hidden state")
+                      self.trace("survived hidden close")
                       print("PASS hidden without a window past the quit delay")
                       NSApp.unhide(nil)
                       self.window.makeKeyAndOrderFront(nil)
@@ -56,16 +61,19 @@ jobs:
                   }
                   DispatchQueue.main.asyncAfter(deadline: .now() + 16) {
                       precondition(!NSApp.isHidden && self.window.isVisible, "Fixture failed to restore")
+                      self.trace("closing visible window")
                       self.closedWhileVisible = true
                       self.window.close()
                   }
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 24) { if self.baseline { NSApp.terminate(nil) } }
                   DispatchQueue.main.asyncAfter(deadline: .now() + 32) {
                       fatalError("Swift Quit did not quit the fixture after the visible close")
                   }
               }
               func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
               func applicationWillTerminate(_ notification: Notification) {
-                  precondition(closedWhileVisible, "Swift Quit terminated the fixture early")
+                  trace("will terminate")
+                  precondition(closedWhileVisible, "Fixture terminated early")
                   print("PASS quit after restoring and closing the last window")
               }
           }
@@ -79,6 +87,10 @@ jobs:
           codesign --force --sign - "$probe"
           defaults write onebadidea.Swift-Quit SwiftQuitSettings -dict excludeBehaviour includeApps closeDelay 2 launchHidden true
           defaults write onebadidea.Swift-Quit SwiftQuitExcludedApps -array "$probe"
+          echo "Baseline with no monitor"
+          "$probe/Contents/MacOS/HideProbe" --baseline | tee "$RUNNER_TEMP/baseline.log"
+          grep -Fx 'PASS hidden without a window past the quit delay' "$RUNNER_TEMP/baseline.log"
+          echo "Exercise with the monitor running"
           "$RUNNER_TEMP/release/Swift Quit.app/Contents/MacOS/Swift Quit" &
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
