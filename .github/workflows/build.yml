@@ -27,6 +27,10 @@ jobs:
           assert not any(entitlements.values()), entitlements
           PYTHON
           ditto -c -k --sequesterRsrc --keepParent "$app" SwiftQuit.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SwiftQuit-macOS
+          path: SwiftQuit.zip
       - name: Exercise real Preview on a trusted macOS desktop
         run: |
           swiftc -D WINDOW_DIAGNOSTICS 'Swift Quit/SwiftQuit.swift' Tests/Preview/main.swift -o "$RUNNER_TEMP/preview-test"
@@ -44,7 +48,20 @@ jobs:
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
           "$RUNNER_TEMP/preview-test" --packaged
           kill -0 "$monitor"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: SwiftQuit-macOS
-          path: SwiftQuit.zip
+      - name: Diagnose Preview desktop on failure
+        if: failure()
+        run: |
+          swift - <<'SWIFT'
+          import AppKit
+          import ApplicationServices
+          print("Session:", CGSessionCopyCurrentDictionary() as Any)
+          print("Frontmost:", NSWorkspace.shared.frontmostApplication?.bundleIdentifier as Any, "AX trusted:", AXIsProcessTrusted())
+          let owners = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+          print("Window owners:", Set(owners.compactMap { $0[kCGWindowOwnerName as String] as? String }))
+          for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Preview") {
+              let root = AXUIElementCreateApplication(app.processIdentifier)
+              var windows: CFTypeRef?
+              let result = AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &windows)
+              print("Preview AX status:", result.rawValue, "hidden:", app.isHidden, "finished launch:", app.isFinishedLaunching, "windows:", (windows as? [AXUIElement])?.count as Any)
+          }
+          SWIFT
