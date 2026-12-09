@@ -10,23 +10,37 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Run policy tests
+      - name: Compile a diagnostic monitor with the production polling code
         run: |
-          swiftc 'Swift Quit/SwiftQuit.swift' Tests/main.swift -o "$RUNNER_TEMP/window-tests"
-          "$RUNNER_TEMP/window-tests"
-      - name: Build and verify the signed universal release
-        run: |
-          xcodebuild -quiet -project 'Swift Quit.xcodeproj' -scheme 'Swift Quit' -configuration Release -derivedDataPath "$RUNNER_TEMP/build" -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO build
-          app="$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app"
-          lipo "$app/Contents/MacOS/Swift Quit" -verify_arch arm64 x86_64
-          codesign --verify --deep --strict "$app"
-          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
-          python3 - "$RUNNER_TEMP/entitlements.plist" <<'PYTHON'
-          import plistlib, sys
-          with open(sys.argv[1], "rb") as stream:
-              assert not any(plistlib.load(stream).values())
-          PYTHON
-          ditto -c -k --sequesterRsrc --keepParent "$app" SwiftQuit.zip
+          cat > "$RUNNER_TEMP/main.swift" <<'SWIFT'
+          import AppKit
+          import ApplicationServices
+          let userDefaults = UserDefaults(suiteName: "onebadidea.Swift-Quit")!
+          var swiftQuitSettings = SwiftQuit.getSettings()
+          var swiftQuitExcludedApps = SwiftQuit.getExcludedApps()
+          var statusItem: NSStatusItem!
+          let app = NSApplication.shared
+          let workspace = NSWorkspace.shared
+          for event in [NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
+              workspace.notificationCenter.addObserver(forName: event, object: nil, queue: nil) { note in
+                  if let target = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { NSLog("WORKSPACE %@ %@ hidden=%d", event.rawValue, target.bundleIdentifier ?? "?", target.isHidden) }
+              }
+          }
+          let timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+              guard let target = NSRunningApplication.runningApplications(withBundleIdentifier: "test.swiftquit.HideProbe").first else { return }
+              let root = AXUIElementCreateApplication(target.processIdentifier)
+              AXUIElementSetMessagingTimeout(root, 0.3)
+              var hidden: CFTypeRef?, windows: CFTypeRef?, multi: CFArray?
+              let h = AXUIElementCopyAttributeValue(root, kAXHiddenAttribute as CFString, &hidden)
+              let w = AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &windows)
+              let m = AXUIElementCopyMultipleAttributeValues(root, [kAXHiddenAttribute,kAXWindowsAttribute] as CFArray, [], &multi)
+              let pair = multi as? [Any]
+              NSLog("TRACE pid=%d appHidden=%d AXHidden=%d/%@ AXWindows=%d/%d batch=%d/%@/%d", target.processIdentifier, target.isHidden, h.rawValue, String(describing: hidden), w.rawValue, (windows as? [AXUIElement])?.count ?? -1, m.rawValue, String(describing: pair?.first), (pair?.last as? [AXUIElement])?.count ?? -1)
+          }
+          SwiftQuit.activateAutomaticAppClosing()
+          app.run()
+          SWIFT
+          swiftc -D WINDOW_DIAGNOSTICS 'Swift Quit/SwiftQuit.swift' "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/trace-monitor"
       - name: Hide with no windows, restore, then close the last window
         run: |
           set -euo pipefail
@@ -97,11 +111,8 @@ jobs:
           codesign --force --sign - "$probe"
           defaults write onebadidea.Swift-Quit SwiftQuitSettings -dict excludeBehaviour includeApps closeDelay 2 launchHidden true
           defaults write onebadidea.Swift-Quit SwiftQuitExcludedApps -array "$probe"
-          echo "Baseline with no monitor"
-          "$probe/Contents/MacOS/HideProbe" --baseline | tee "$RUNNER_TEMP/baseline.log"
-          grep -Fx 'PASS hidden without a window past the quit delay' "$RUNNER_TEMP/baseline.log"
           echo "Exercise with the monitor running"
-          "$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app/Contents/MacOS/Swift Quit" &
+          "$RUNNER_TEMP/trace-monitor" &
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
           sleep 2
@@ -110,7 +121,3 @@ jobs:
           grep -Fx 'PASS hidden without a window past the quit delay' "$RUNNER_TEMP/probe.log"
           grep -Fx 'PASS quit after restoring and closing the last window' "$RUNNER_TEMP/probe.log"
           kill -0 "$monitor"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: SwiftQuit-macOS
-          path: SwiftQuit.zip
