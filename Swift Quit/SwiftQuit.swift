@@ -111,7 +111,10 @@ class SwiftQuit {
     private class func inspectRunningApplications() {
         autoreleasepool {
             let delay = TimeInterval(getSettings()["closeDelay"] ?? "") ?? 2
-            let applications = NSWorkspace.shared.runningApplications.filter { app in
+            // AppKit refreshes running application state on its main run loop.
+            // Keep the potentially blocking Accessibility calls on the polling queue.
+            let running = DispatchQueue.main.sync { NSWorkspace.shared.runningApplications }
+            let applications = running.filter { app in
                 guard let path = app.bundleURL?.path else { return false }
                 return app.activationPolicy == .regular && app.isFinishedLaunching
                     && !app.isTerminated && app.processIdentifier != getpid()
@@ -126,7 +129,9 @@ class SwiftQuit {
                 if !session.app.isEqual(app) {
                     session = Session(app: app)
                 }
-                let windows = snapshot(for: app)
+                let element = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(element, 0.2)
+                let windows = snapshot(for: app, element: element)
                 #if WINDOW_DIAGNOSTICS
                 NSLog("monitor pid=%d snapshot=%@", pid, String(describing: windows))
                 #endif
@@ -134,7 +139,8 @@ class SwiftQuit {
                                                          delay: max(1, delay))
                 sessions[pid] = session
                 if shouldQuit, !app.isTerminated, let path = app.bundleURL?.path,
-                   shouldCloseApplication(applicationPath: path), !app.isHidden {
+                   shouldCloseApplication(applicationPath: path),
+                   targetReportsVisible(element) {
                     let requested = app.terminate()
                     #if WINDOW_DIAGNOSTICS
                     NSLog("normal quit request accepted=%d", requested)
@@ -144,14 +150,22 @@ class SwiftQuit {
         }
     }
 
-    private class func snapshot(for app: NSRunningApplication) -> WindowSnapshot? {
-        // A hidden application can report zero AX windows while its documents are open.
-        if app.isHidden { return .hidden }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(element, 0.2)
+    // The workspace can still report a hidden app as visible. Confirm with the
+    // target immediately before sending a quit. A failed read vetoes the quit.
+    private class func targetReportsVisible(_ element: AXUIElement) -> Bool {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return nil }
+        return AXUIElementCopyAttributeValue(element, kAXHiddenAttribute as CFString, &value) == .success
+            && (value as? Bool) == false
+    }
+
+    private class func snapshot(for app: NSRunningApplication, element: AXUIElement) -> WindowSnapshot? {
+        let keys = [kAXHiddenAttribute, kAXWindowsAttribute] as CFArray
+        var raw: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, keys, [], &raw) == .success,
+              let values = raw as? [Any], values.count == 2,
+              let hidden = values[0] as? Bool else { return nil }
+        if hidden { return .hidden }
+        guard let windows = values[1] as? [AXUIElement] else { return nil }
         guard !windows.isEmpty else { return .empty }
         guard app.bundleIdentifier == "com.apple.Preview" else { return .occupied }
 
