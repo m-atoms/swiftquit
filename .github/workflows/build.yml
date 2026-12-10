@@ -3,8 +3,8 @@ on: [push, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: macos-26
+  release:
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -13,16 +13,11 @@ jobs:
         run: |
           swiftc 'Swift Quit/SwiftQuit.swift' Tests/main.swift -o "$RUNNER_TEMP/window-tests"
           "$RUNNER_TEMP/window-tests"
-      - name: Exercise real Preview on a trusted macOS desktop
-        run: |
-          swiftc -D WINDOW_DIAGNOSTICS 'Swift Quit/SwiftQuit.swift' Tests/Preview/main.swift -o "$RUNNER_TEMP/preview-test"
-          for trial in 1 2 3; do
-            "$RUNNER_TEMP/preview-test"
-          done
       - name: Build release and verify signature
         run: |
-          xcodebuild -project 'Swift Quit.xcodeproj' -scheme 'Swift Quit' -configuration Release -derivedDataPath "$RUNNER_TEMP/build" -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
+          xcodebuild -project 'Swift Quit.xcodeproj' -scheme 'Swift Quit' -configuration Release -derivedDataPath "$RUNNER_TEMP/build" -onlyUsePackageVersionsFromResolvedFile CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO build
           app="$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app"
+          lipo "$app/Contents/MacOS/Swift Quit" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"
           codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
           python3 - "$RUNNER_TEMP/entitlements.plist" <<'PYTHON'
@@ -32,17 +27,37 @@ jobs:
           assert not any(entitlements.values()), entitlements
           PYTHON
           ditto -c -k --sequesterRsrc --keepParent "$app" SwiftQuit.zip
+      - name: Verify hide and last-window close with the packaged app
+        run: bash Tests/Hide/verify.sh "$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SwiftQuit-macOS
+          path: SwiftQuit.zip
+  preview:
+    needs: release
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: SwiftQuit-macOS
+      - name: Unpack verified universal app
+        run: ditto -x -k SwiftQuit.zip "$RUNNER_TEMP/release"
+      - name: Exercise real Preview on a trusted macOS desktop
+        run: |
+          swiftc -D WINDOW_DIAGNOSTICS 'Swift Quit/SwiftQuit.swift' Tests/Preview/main.swift -o "$RUNNER_TEMP/preview-test"
+          for trial in 1 2 3; do
+            "$RUNNER_TEMP/preview-test"
+          done
       - name: Verify the packaged app against real Preview
         run: |
           defaults write onebadidea.Swift-Quit SwiftQuitSettings -dict excludeBehaviour includeApps closeDelay 2 launchHidden true
           defaults write onebadidea.Swift-Quit SwiftQuitExcludedApps -array /System/Applications/Preview.app
-          app="$RUNNER_TEMP/build/Build/Products/Release/Swift Quit.app"
+          app="$RUNNER_TEMP/release/Swift Quit.app"
           "$app/Contents/MacOS/Swift Quit" &
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
           "$RUNNER_TEMP/preview-test" --packaged
           kill -0 "$monitor"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: SwiftQuit-macOS
-          path: SwiftQuit.zip
