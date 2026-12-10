@@ -59,9 +59,23 @@ func close(_ window: AXUIElement) {
 }
 _ = testWindow(url)
 let originalPreview = preview()!
-precondition(originalPreview.hide() && wait(5) { originalPreview.isHidden }, "Preview did not hide")
-precondition(!wait(4) { originalPreview.isTerminated || !originalPreview.isHidden }, "Hidden Preview did not survive the quit delay")
-precondition(originalPreview.unhide() && wait(5) { !originalPreview.isHidden }, "Preview did not unhide")
+let root = AXUIElementCreateApplication(originalPreview.processIdentifier)
+func hidden() -> Bool? { attribute(root, kAXHiddenAttribute) as? Bool }
+// Invoke Preview's Command-H menu action and observe the target itself.
+let menuBar = attribute(root, kAXMenuBarAttribute)! as! AXUIElement
+let menus = attribute(menuBar, kAXChildrenAttribute) as! [AXUIElement]
+let appMenu = menus.first { attribute($0, kAXTitleAttribute) as? String == originalPreview.localizedName }!
+let submenu = (attribute(appMenu, kAXChildrenAttribute) as! [AXUIElement])[0]
+let items = attribute(submenu, kAXChildrenAttribute) as! [AXUIElement]
+let hideItem = items.first {
+    (attribute($0, kAXMenuItemCmdCharAttribute) as? String)?.lowercased() == "h"
+        && (attribute($0, kAXMenuItemCmdModifiersAttribute) as? Int) == 0
+}!
+precondition(AXUIElementPerformAction(hideItem, kAXPressAction as CFString) == .success)
+precondition(wait(5) { hidden() == true }, "Preview did not hide")
+precondition(!wait(4) { originalPreview.isTerminated || hidden() == false }, "Hidden Preview did not survive the quit delay")
+NSWorkspace.shared.openApplication(at: previewURL, configuration: NSWorkspace.OpenConfiguration())
+precondition(wait(5) { hidden() == false && !originalPreview.isTerminated }, "Preview did not unhide")
 let window = testWindow(url)
 precondition(AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success)
 _ = wait(4) { false }
